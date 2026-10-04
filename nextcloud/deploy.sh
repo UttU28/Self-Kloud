@@ -135,8 +135,58 @@ fixDataOwnership() {
   fi
 }
 
+# --- Nextcloud Talk TURN (coturn) -------------------------------------------
+
+ensureTurnSecret() {
+  if [ -z "${TURN_SECRET:-}" ]; then
+    TURN_SECRET="$(openssl rand -hex 32)"
+    printf '\n# --- Nextcloud Talk TURN (coturn) — see .env.example ---\nTURN_SECRET=%s\n' "$TURN_SECRET" >> "${NEXTCLOUD_DIR}/.env"
+    printStatus "Generated TURN_SECRET in .env"
+  fi
+  export TURN_SECRET
+}
+
+# coturn sits behind the home router (NAT): it must advertise the public IP while
+# binding the LAN IP. The public IP comes from the domain's A record unless pinned.
+resolveTurnAddresses() {
+  TURN_LOCAL_IP="${TURN_LOCAL_IP:-$(ip route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<=NF;i++) if ($i=="src") {print $(i+1); exit}}')}"
+  TURN_EXTERNAL_IP="${TURN_EXTERNAL_IP:-$(getent ahostsv4 "${NEXTCLOUD_DOMAIN}" 2>/dev/null | awk 'NR==1 {print $1}')}"
+  if [ -z "$TURN_EXTERNAL_IP" ]; then
+    TURN_EXTERNAL_IP="$(curl -fsS -m 5 https://api.ipify.org 2>/dev/null || true)"
+  fi
+  if [ -z "$TURN_LOCAL_IP" ] || [ -z "$TURN_EXTERNAL_IP" ]; then
+    printError "Could not resolve TURN IPs (local=${TURN_LOCAL_IP:-?} external=${TURN_EXTERNAL_IP:-?}). Set TURN_LOCAL_IP / TURN_EXTERNAL_IP in .env."
+    return 1
+  fi
+  export TURN_LOCAL_IP TURN_EXTERNAL_IP
+  printStatus "TURN: public ${TURN_EXTERNAL_IP} → LAN ${TURN_LOCAL_IP}, port ${TURN_PORT:-3478}, relay UDP ${TURN_MIN_PORT:-50000}-${TURN_MAX_PORT:-50100}"
+}
+
+# Talk app + this server's STUN/TURN. Idempotent: safe on every deploy.
+configureTalk() {
+  printStep "Nextcloud Talk (calls, video calls, meetings)"
+  local occ="docker exec -u www-data nextcloud php occ"
+  local turnHost="${NEXTCLOUD_DOMAIN}:${TURN_PORT:-3478}"
+  if ! $occ app:list 2>/dev/null | grep -q "^  - spreed:"; then
+    $occ app:install spreed >/dev/null 2>&1 || $occ app:enable spreed >/dev/null
+  fi
+  $occ app:enable spreed >/dev/null 2>&1 || true
+
+  # STUN: only our own server (no third-party lookups).
+  local stun
+  while read -r stun; do
+    [ -n "$stun" ] && [ "$stun" != "$turnHost" ] && $occ talk:stun:delete "$stun" >/dev/null 2>&1 || true
+  done < <($occ talk:stun:list 2>/dev/null | sed -n 's/^  - //p')
+  $occ talk:stun:list 2>/dev/null | grep -qx "  - ${turnHost}" || $occ talk:stun:add "$turnHost" >/dev/null
+
+  # TURN: replace any entry for this host so a rotated secret is picked up.
+  $occ talk:turn:delete turn "$turnHost" udp,tcp >/dev/null 2>&1 || true
+  $occ talk:turn:add turn "$turnHost" udp,tcp --secret="$TURN_SECRET" >/dev/null
+  printStatus "Talk ready — https://${NEXTCLOUD_DOMAIN}/apps/spreed (TURN/STUN ${turnHost})"
+}
+
 deployDocker() {
-  printStep "Docker: Nextcloud + MariaDB + Redis"
+  printStep "Docker: Nextcloud + MariaDB + Redis + coturn"
   if ! command -v docker &>/dev/null; then
     printError "Docker is not installed."
     return 1
@@ -155,10 +205,12 @@ deployDocker() {
   fixDataOwnership
   ensure_chitragupt_mounted || exit 1
   warn_chitragupt_bind_paths "Jellyfin media" "${JELLYFIN_MEDIA_PATH}"
-  docker rm -f nextcloud nextcloud-db nextcloud-redis 2>/dev/null || true
+  ensureTurnSecret
+  resolveTurnAddresses || return 1
+  docker rm -f nextcloud nextcloud-db nextcloud-redis nextcloud-coturn 2>/dev/null || true
   cd "$NEXTCLOUD_DIR"
 
-  $compose_cmd --env-file .env pull nextcloud nextcloud-db nextcloud-redis
+  $compose_cmd --env-file .env pull nextcloud nextcloud-db nextcloud-redis nextcloud-coturn
   $compose_cmd --env-file .env up -d
 
   waitForNextcloud
@@ -413,7 +465,7 @@ stopContainers() {
       || true
   fi
   printStep "Removing containers…"
-  docker rm -f nextcloud nextcloud-db nextcloud-redis 2>/dev/null || true
+  docker rm -f nextcloud nextcloud-db nextcloud-redis nextcloud-coturn 2>/dev/null || true
   printStatus "Containers removed."
 }
 
@@ -517,6 +569,7 @@ if [ "$CLEAN_INSTALL" -eq 1 ]; then
   deleteData
   deployDocker
   finishInstall || exit 1
+  configureTalk || printWarning "Talk setup had issues"
   if [ "$DOCKER_ONLY" -eq 0 ]; then
     banner "Nginx + SSL (${NEXTCLOUD_DOMAIN})"
     deployNginx || printWarning "nginx step had issues"
@@ -534,6 +587,7 @@ validateEnv
 checkRootDiskSpace
 deployDocker
 finishInstall || exit 1
+configureTalk || printWarning "Talk setup had issues"
 if [ "$DOCKER_ONLY" -eq 0 ]; then
   banner "Nginx + SSL (${NEXTCLOUD_DOMAIN})"
   deployNginx || printWarning "nginx step had issues"
@@ -541,3 +595,4 @@ fi
 ELAPSED=$(( $(date +%s) - START_TS ))
 banner "Deploy summary (${ELAPSED}s)"
 printStatus "Done — https://${NEXTCLOUD_DOMAIN}"
+printStatus "Talk (calls/meetings) — https://${NEXTCLOUD_DOMAIN}/apps/spreed"

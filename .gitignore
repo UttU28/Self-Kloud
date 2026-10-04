@@ -7,6 +7,8 @@
 jellyfin/config/
 jellyfin/media/
 jellyfin/.built-from
+jellyfin-packaging/jellyfin-server/
+jellyfin-packaging/jellyfin-web/
 
 # --- Immich runtime ---
 immich/library/

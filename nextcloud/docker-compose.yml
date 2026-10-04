@@ -58,3 +58,40 @@ services:
     volumes:
       - ${NEXTCLOUD_DATA_PATH:-./data}:/var/www/html
       - ${JELLYFIN_MEDIA_PATH}:${JELLYFIN_MEDIA_PATH}
+
+  # TURN/STUN for Nextcloud Talk calls (standard setup, no high-performance backend).
+  # Host network: TURN needs its listening port + a UDP relay range reachable from
+  # the internet. Router must forward TURN_PORT (UDP+TCP) and TURN_MIN..MAX_PORT (UDP).
+  nextcloud-coturn:
+    image: coturn/coturn:4.6
+    container_name: nextcloud-coturn
+    restart: unless-stopped
+    network_mode: host
+    command:
+      - -n
+      - --listening-port=${TURN_PORT:-3478}
+      - --min-port=${TURN_MIN_PORT:-50000}
+      - --max-port=${TURN_MAX_PORT:-50100}
+      - --use-auth-secret
+      - --static-auth-secret=${TURN_SECRET}
+      - --realm=${NEXTCLOUD_DOMAIN}
+      - --listening-ip=${TURN_LOCAL_IP}
+      - --relay-ip=${TURN_LOCAL_IP}
+      - --external-ip=${TURN_EXTERNAL_IP}/${TURN_LOCAL_IP}
+      - --fingerprint
+      - --no-cli
+      - --no-tls
+      - --no-dtls
+      - --no-multicast-peers
+      - --stale-nonce=600
+      - --total-quota=100
+      - --bps-capacity=0
+      - --denied-peer-ip=0.0.0.0-0.255.255.255
+      - --denied-peer-ip=10.0.0.0-10.255.255.255
+      - --denied-peer-ip=100.64.0.0-100.127.255.255
+      - --denied-peer-ip=127.0.0.0-127.255.255.255
+      - --denied-peer-ip=169.254.0.0-169.254.255.255
+      - --denied-peer-ip=172.16.0.0-172.31.255.255
+      - --denied-peer-ip=192.168.0.0-192.168.255.255
+      - --log-file=stdout
+      - --simple-log

@@ -30,13 +30,13 @@ source "${JELLYFIN_DIR}/../../dktp/deployLib.sh"
 source "${JELLYFIN_DIR}/../chitragupt.sh"
 DOCKER_ONLY=0
 RUN_TRANSMISSION=0
-REBUILD_IMAGE=0
+REBUILD_IMAGE="${DEPLOY_FORCE_BUILD:-0}"
 
 for arg in "$@"; do
   case "$arg" in
     --docker-only) DOCKER_ONLY=1 ;;
     --transmission) RUN_TRANSMISSION=1 ;;
-    --rebuild-image) REBUILD_IMAGE=1 ;;
+    --rebuild-image|--build) REBUILD_IMAGE=1 ;;
     -h|--help)
       echo "Usage: $0 [--docker-only] [--transmission] [--rebuild-image]"
       echo "  --transmission    Configure system transmission-daemon (requires sudo)"
@@ -429,7 +429,7 @@ deployDocker() {
     return 1
   fi
 
-  mkdir -p "${MEDIA_PATH}/0movies" "${MEDIA_PATH}/tv" "${MEDIA_PATH}/parvatiNambyar" "${JELLYFIN_CONFIG_PATH}"
+  mkdir -p "${MEDIA_PATH}/0movies" "${MEDIA_PATH}/tv" "${MEDIA_PATH}/parvatiNambyar" "${MEDIA_PATH}/games" "${JELLYFIN_CONFIG_PATH}"
   ensure_chitragupt_mounted || exit 1
   fixConfigOwnership
   configureGpuEncoding

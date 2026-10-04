@@ -162,6 +162,8 @@ _chitragupt_main() {
       "${CHITRAGUPT_ROOT}/jellyfin/config" \
       "${CHITRAGUPT_ROOT}/jellyfin/media/0movies" \
       "${CHITRAGUPT_ROOT}/jellyfin/media/tv" \
+      "${CHITRAGUPT_ROOT}/jellyfin/media/parvatiNambyar" \
+      "${CHITRAGUPT_ROOT}/jellyfin/media/games" \
       "${CHITRAGUPT_ROOT}/jellyfin/media/publicSpace" \
       "${CHITRAGUPT_ROOT}/jellyfin/media/.incomplete" \
       "${CHITRAGUPT_ROOT}/immich/library" \

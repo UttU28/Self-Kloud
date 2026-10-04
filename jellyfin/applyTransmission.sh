@@ -204,6 +204,10 @@ resolveTorrentLocation() {
       echo "${mediaPath}/parvatiNambyar"
       return
       ;;
+    /app/media/games|/app/media/games/*|/media/games|/media/games/*)
+      echo "${mediaPath}/games"
+      return
+      ;;
     /app/media/publicSpace|/app/media/publicSpace/*|/media/publicSpace|/media/publicSpace/*)
       echo "${mediaPath}/publicSpace"
       return
@@ -223,6 +227,10 @@ resolveTorrentLocation() {
       echo "${mediaPath}/parvatiNambyar"
       return
       ;;
+    *"/jellyfin/media/games"|*"/jellyfin/media/games/"*)
+      echo "${mediaPath}/games"
+      return
+      ;;
     *"/jellyfin/media/publicSpace"|*"/jellyfin/media/publicSpace/"*)
       echo "${mediaPath}/publicSpace"
       return
@@ -240,6 +248,10 @@ resolveTorrentLocation() {
       ;;
     "${mediaPath}/parvatiNambyar"|"${mediaPath}/parvatiNambyar/"*)
       echo "${mediaPath}/parvatiNambyar"
+      return
+      ;;
+    "${mediaPath}/games"|"${mediaPath}/games/"*)
+      echo "${mediaPath}/games"
       return
       ;;
     "${mediaPath}/publicSpace"|"${mediaPath}/publicSpace/"*)
@@ -331,6 +343,7 @@ mkdir -p \
   "${mediaPath}/0movies" \
   "${mediaPath}/tv" \
   "${mediaPath}/parvatiNambyar" \
+  "${mediaPath}/games" \
   "${mediaPath}/publicSpace" \
   "${incompleteDir}"
 chown -R "${realUser}:${realUser}" "${mediaPath}"
