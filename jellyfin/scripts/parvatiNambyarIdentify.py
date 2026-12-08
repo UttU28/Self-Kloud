@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Identify unidentified movies in the Parvati Nambyar Jellyfin library.
+"""Identify unidentified YouTube movies in a Jellyfin library (Family or Parvati Nambyar).
 
 YouTube downloads keep the video title as the filename. Jellyfin matches some of
 those on its own. This script skips anything that already has an IMDb or TMDb id,
@@ -7,6 +7,7 @@ turns the remaining title into a movie name, and applies the Jellyfin remote mat
 
   python3 parvatiNambyarIdentify.py
   python3 parvatiNambyarIdentify.py --dry-run
+  python3 parvatiNambyarIdentify.py --library family
   python3 parvatiNambyarIdentify.py --folder /path/to/new/movie
 """
 
@@ -157,14 +158,25 @@ def alreadyIdentified(item: dict) -> bool:
     return any(providerIds.get(key) for key in ID_KEYS)
 
 
-def findLibrary(url: str, apiKey: str) -> dict:
+def findLibrary(url: str, apiKey: str, which: str = "parvati", jellyfinPath: str = "") -> dict:
+    """The library to identify: the one holding jellyfinPath when given, else Parvati Nambyar or Family.
+    (YouTube movies go to Family since 2026-12-07; Parvati Nambyar keeps the private ones.)"""
     folders = jellyfinGet(url, apiKey, "/Library/MediaFolders") or {}
-    for item in folders.get("Items") or []:
+    items = folders.get("Items") or []
+    if jellyfinPath:
+        for item in items:
+            root = str(item.get("Path") or "").rstrip("/")
+            if root and (jellyfinPath == root or jellyfinPath.startswith(root + "/")):
+                return item
+    for item in items:
         key = re.sub(r"[^a-z0-9]", "", str(item.get("Name") or "").lower())
         path = re.sub(r"[^a-z0-9]", "", str(item.get("Path") or "").lower())
-        if key in LIBRARY_KEYS or "parvatinambyar" in path or "parwatinambyar" in path:
+        if which == "family":
+            if key == "family" or path.endswith("mediafamily"):
+                return item
+        elif key in LIBRARY_KEYS or "parvatinambyar" in path or "parwatinambyar" in path:
             return item
-    raise SystemExit("Parvati Nambyar library was not found in Jellyfin.")
+    raise SystemExit(f"{'Family' if which == 'family' else 'Parvati Nambyar'} library was not found in Jellyfin.")
 
 
 def libraryMovies(url: str, apiKey: str, libraryId: str) -> list[dict]:
@@ -531,8 +543,9 @@ def identifyItem(url: str, apiKey: str, tmdbKey: str, item: dict, dryRun: bool) 
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Identify unidentified Parvati Nambyar movies in Jellyfin")
+    parser = argparse.ArgumentParser(description="Identify unidentified YouTube movies (Parvati Nambyar or Family) in Jellyfin")
     parser.add_argument("--dry-run", action="store_true", help="Print matches without saving them")
+    parser.add_argument("--library", choices=("parvati", "family"), default="parvati", help="Library when no --folder is given")
     parser.add_argument(
         "--folder",
         help="Host path of a movie that just finished downloading; wait until Jellyfin lists it",
@@ -547,9 +560,9 @@ def main() -> int:
     url = jellyfinUrl(dotEnv)
     tmdbKey = loadTmdbKey()
     lock = holdLock()
-    library = findLibrary(url, apiKey)
+    jellyfinPath = jellyfinFolderPath(args.folder, dotEnv) if args.folder else ""
+    library = findLibrary(url, apiKey, args.library, jellyfinPath)
     if args.folder:
-        jellyfinPath = jellyfinFolderPath(args.folder, dotEnv)
         print(f"waiting for Jellyfin to see {jellyfinPath}", flush=True)
         try:
             notifyJellyfin(url, apiKey, jellyfinPath)
@@ -561,7 +574,7 @@ def main() -> int:
             print(f"Jellyfin has not listed {Path(jellyfinPath).name} yet", flush=True)
     movies = libraryMovies(url, apiKey, library["Id"])
     mode = "dry run" if args.dry_run else "identify"
-    print(f"Parvati Nambyar — {mode} — {len(movies)} movies", flush=True)
+    print(f"{library.get('Name')} — {mode} — {len(movies)} movies", flush=True)
 
     counts = {"success": 0, "fail": 0, "skip": 0}
     for item in movies:
